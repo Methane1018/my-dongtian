@@ -1,0 +1,539 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>以詩行事：我的洞天</title>
+  <style>
+    html, body { height: 100%; margin: 0; overflow: hidden; background: #0f140c; }
+    * { box-sizing: border-box; }
+
+    body.fullscreen.hide-cursor { cursor: none; }
+
+    .bg { position: fixed; inset: 0; pointer-events: none; z-index: 0; background: radial-gradient(circle at top, #1b2f1a, #011211); }
+    .noise {
+      position: fixed; inset: 0; z-index: 0; pointer-events: none;
+      background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="4" stitchTiles="stitch"/></filter><rect width="100%" height="100%" filter="url(%23n)" opacity="0.07"/></svg>');
+      mix-blend-mode: soft-light; animation: noiseFlicker 3s steps(10) infinite;
+    }
+    @keyframes noiseFlicker { 0%{opacity:.05} 50%{opacity:.09} 100%{opacity:.05} }
+
+    /* 舞台改成 3 欄 Grid：左 1fr | 中 auto(影像) | 右 min 64px 的外側軌道 */
+    #stage{
+      position: fixed; inset: 0; z-index: 1;
+      display: none;
+    }
+    #stage.active{
+      display: grid;
+      grid-template-columns: 1fr auto minmax(64px, 1fr);
+      grid-template-rows: 1fr;
+      align-items: center;
+      justify-items: center;
+    }
+
+    /* 影像/影片在中欄 */
+    #hero{
+      grid-column: 2; grid-row: 1;
+      display: block;
+      width: auto; height: auto;
+      opacity: 0; animation: fadeIn 1.2s ease .3s forwards;
+    }
+
+    /* 右側外欄：資訊錨點（永遠在影像外側，不會壓到圖） */
+    .info-dock{
+      grid-column: 3; grid-row: 1;
+      align-self: end;        /* 貼底 */
+      justify-self: start;    /* 靠外欄左側，貼近影像右緣 */
+      margin: 0 20px 13px 15px; /* 與邊緣/影像的安全距離 */
+      position: relative; z-index: 3;
+      display: none;          /* 只在全螢幕顯示 */
+      pointer-events: auto;
+    }
+    .fullscreen .info-dock{ display: block; animation: fadeIn 2s ease forwards; }
+
+    /* 提示字（縱排、若隱若現） */
+    .info-dock .info-hint{
+      display: inline-block;
+      writing-mode: vertical-rl;       /* 直排，一列就好 */
+      text-orientation: upright;       /* 每個字直立 */
+      white-space: nowrap;             /* 不要自動換行 */
+      line-height: 1.15;
+      color: rgba(255,255,255,.95);
+      font: 600 18px/1.2 'Noto Serif TC', serif;
+      text-shadow: 0 2px 6px rgba(0,0,0,.65);
+      letter-spacing: .1em;
+      pointer-events: none;
+      animation: hintPulse 2.8s ease-in-out infinite;
+      margin-bottom: 2px;              /* 與 icon 的距離 */
+      transform: translateX(1.2px);
+    }
+    .info-dock .info-hint .arrow{
+      display: inline-block;
+      transform: rotate(90deg);        /* 讓 ⇩ 在直排裡看起來「往下」 */
+      transform-origin: center;
+    }
+
+    /* 退場提示 */
+    body.info-hint-hidden .info-dock .info-hint{ display: none !important; }
+
+    /* 寬度較小時微調字級 */
+    @media (max-width: 768px){
+      .info-dock .info-hint{ font-size:14px; }
+    }
+
+    /* 無直排支援的保險方案（極少數舊版瀏覽器） */
+    @supports not (writing-mode: vertical-rl){
+      .info-dock .info-hint{
+        writing-mode: initial;
+        transform: rotate(-90deg);
+        transform-origin: left top;
+      }
+      .info-dock .info-hint .arrow{ transform: none; }
+    }
+
+    body.info-hint-hidden .info-dock .info-hint{ display: none !important; }
+
+    .info-dock .info-button button{ border:none; background:transparent; cursor:pointer; padding:0; }
+    .info-dock .info-button img{ width:26px; height:26px; display:block; filter: drop-shadow(0 2px 4px rgba(0,0,0,.6)); }
+
+    @media (max-width: 768px){
+      #stage.active{ grid-template-columns: 1fr auto minmax(48px, 1fr); }
+      .info-dock{ margin: 0 12px 16px 8px; }
+      .info-dock .info-hint{ font-size:14px; }
+      .info-dock .info-button img{ width:24px; height:24px; }
+    }
+
+    @keyframes hintPulse{ 0%{opacity:.12} 50%{opacity:.95} 100%{opacity:.12} }
+
+    #bokeh { position: fixed; inset: 0; z-index: 2; pointer-events: none; touch-action: none; }
+
+    #splash, .poem, .music-info, .project-tag, .controls, .volume-control, .info-overlay { position: relative; z-index: 9999; }
+
+    #splash { position: fixed; inset: 0; display: grid; place-items: center; background: transparent; color: #fff; transition: opacity .4s ease; pointer-events: auto; }
+    .enter-card { display: grid; gap: 16px; justify-items: center; padding: 40px 48px; border-radius: 16px; background: rgba(29, 51, 37, 0.6); backdrop-filter: blur(12px); font: 16px/1.5 system-ui, sans-serif; text-align: center; box-shadow: 0 12px 28px rgba(0,0,0,.55); position: relative; }
+    .enter-title { font-size: 1.6rem; font-weight: 600; }
+    .enter-btn { padding: 14px 24px; border-radius: 12px; border: none; background: linear-gradient(0deg, #42663b, #2b562c); color: #fff; cursor: pointer; font-size: 1.1rem; font-weight: 600; transition: transform .2s ease, box-shadow .2s ease; box-shadow: 0 0 14px rgba(200,180,90,.2); }
+    .enter-btn:hover { transform: translateY(-2px); box-shadow: 0 0 22px rgba(220,200,100,.35); }
+    .enter-note { font-size: .9rem; opacity: .75; }
+    .is-hidden { opacity: 0; pointer-events: none; }
+
+    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes lineFade { from { opacity: 0; transform: translateY(10px);} to { opacity: 1; transform: translateY(0);} }
+
+    .poem { position: fixed; left: 40px; bottom: 100px; text-align: left; font: 500 20px/1.6 'Noto Serif TC', serif; color: rgba(255,255,255,.9); text-shadow: 0 2px 6px rgba(0,0,0,.7); display: none; }
+    .poem h2 { font-size: 28px; margin-bottom: 12px; font-weight: 700; color: #fff; }
+    .poem div { opacity: 0; }
+    .fullscreen .poem { display: block; }
+    .fullscreen .poem h2 { display: block; animation: fadeIn 2s ease forwards; }
+
+    .music-info { position: fixed; left: 20px; bottom: 20px; display: none; align-items: center; gap: 8px; font: 15px/1.4 system-ui, sans-serif; color: white; text-shadow: 0 1px 4px rgba(0,0,0,.6); }
+    .music-info img { height: 1em; width: auto; }
+    .fullscreen .music-info { display: flex; animation: fadeIn 2s ease forwards; }
+
+    .project-tag {
+      position: fixed;
+      right: 10px;
+      bottom: 10px;
+      font: 700 18px/1.6 'Noto Serif TC', serif;
+      color: rgba(255,255,255,.9);
+      letter-spacing: 1px;
+      text-shadow: 0 2px 8px rgba(0,0,0,.7);
+      padding: 8px 14px;
+      border-radius: 8px;
+      display: none;
+    }
+    .fullscreen .project-tag { display: block; animation: fadeIn 2s ease forwards; }
+    .spacer { height: 1.5rem; }
+
+    .controls { position: fixed; top: 20px; right: 20px; display: none; }
+    .fullscreen .controls { display: block; }
+    .btn { font: 14px/1.2 system-ui, sans-serif; padding: 8px 16px; border-radius: 8px; border: none; background: rgba(80,100,80,.7); color: #fff; cursor: pointer; backdrop-filter: blur(6px); box-shadow: 0 2px 6px rgba(0,0,0,.6); }
+    .btn:hover { background: rgba(120,150,120,.85); }
+
+    .volume-control { position: fixed; top: 20px; left: 20px; display: none; align-items: center; gap: 10px; }
+    .fullscreen .volume-control { display: flex; }
+    #music-toggle { border: none; background: transparent; padding: 0; cursor: pointer; }
+    #music-toggle img { height: 2em; width: auto; display: block; filter: drop-shadow(0 2px 4px rgba(0,0,0,.6)); }
+    #volume-slider { width: 160px; height: 4px; accent-color: #a6c34a; }
+    #volume-slider::-webkit-slider-runnable-track { height: 4px; background: linear-gradient(90deg,#74c34a,#aeb534); border-radius: 999px; }
+    #volume-slider::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%; background: #e8f0c2; margin-top: -5px; box-shadow: 0 0 0 4px rgba(166,195,74,.25); }
+    #volume-slider::-moz-range-track { height: 4px; background: #2c2f24; border-radius: 999px; }
+    #volume-slider::-moz-range-progress { height: 4px; background: linear-gradient(90deg,#a6c34a,#93b73a); border-radius: 999px; }
+    #volume-slider::-moz-range-thumb { width: 14px; height: 14px; border: none; border-radius: 50%; background: #e8f0c2; box-shadow: 0 0 0 4px rgba(166,195,74,.25); }
+
+    /* --- 資訊浮層 --- */
+    .info-overlay { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; }
+    .info-overlay.open { display: flex; }
+    .info-backdrop { position: absolute; inset: 0; background: rgba(245,245,245,0.15); backdrop-filter: blur(2px); }
+    .info-panel-wrap { position: relative; }
+    .info-panel {
+      position: relative;
+      max-width: min(800px, 90vw);
+      max-height: min(60vh, 740px);
+      padding: 14px 18px 12px;
+      border-radius: 12px;
+      background: rgba(20,24,20,0.85);
+      color: #eaeedd;
+      font: 16px/1.6 system-ui, -apple-system, "Noto Sans TC", sans-serif;
+      box-shadow: 0 12px 28px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.06) inset;
+      overflow: auto;
+    }
+    #infoContent { white-space: pre-line; }
+    .info-close { position: absolute; top: 0; left: 100%; transform: translate(8px, 0); border: none; background: transparent; padding: 0; cursor: pointer; filter: drop-shadow(0 2px 4px rgba(0,0,0,.6)); }
+    .info-close img { width: 28px; height: 28px; display: block; }
+    .info-footer { display: inline-flex; align-items: center; gap: 8px; opacity: .85; margin-top: 10px; font-size: 14px; }
+    .info-footer img { width: 16px; height: 16px; display: block; }
+  </style>
+</head>
+<body>
+  <div class="bg" aria-hidden="true"></div>
+  <div class="noise" aria-hidden="true"></div>
+
+  <div id="splash">
+    <div class="enter-card">
+      <div class="enter-title">甲烷的秘密基地</div>
+      <button id="enter" class="enter-btn" tabindex="0">點擊進入全螢幕</button>
+      <div class="enter-note">請配戴耳機以享有最佳體驗</div>
+    </div>
+  </div>
+
+  <!-- 檢視器（圖片/影片） -->
+  <div id="stage">
+    <!--<img id="hero" src="src/images/我的洞天.png" alt="我的洞天" />-->
+    <video id="hero" autoplay loop muted playsinline>
+      <source src="src/videos/我的洞天.mp4" type="video/mp4" />
+      您的瀏覽器不支援影片播放
+    </video>
+    <!-- 靠 Grid 固定在影像右下角外側 -->
+    <div class="info-dock" id="infoDock" aria-hidden="true">
+      <div class="info-hint" id="infoHint">更多資訊<span class="arrow">⇨</span></div>
+      <div class="info-button" id="infoBtnWrap">
+        <button id="infoBtn" aria-label="info">
+          <img src="src/images/info.png" alt="info" />
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <canvas id="bokeh" aria-hidden="true"></canvas>
+
+  <div class="poem" id="poem">
+    <h2>領域</h2>
+    <div>像是以夢之軸線鑲嵌在現實的</div>
+    <div>磐石的錨點</div>
+    <div>沉著我的洞天</div>
+    <div class="spacer"></div>
+    <div>以枕為壁 以榻為壘</div>
+    <div>再以滿手青灰</div>
+    <div>刷下天頂一縷長曝光的黃</div>
+    <div>砌出歸去的國度</div>
+    <div class="spacer"></div>
+    <div>我把自己找回來了</div>
+    <div>我把自己找回來了呀......</div>
+  </div>
+
+  <div class="music-info" id="music-info">
+    <img src="src/images/music-note.png" alt="music note" />
+    <span>massobeats - honey jam</span>
+  </div>
+
+  <!-- 右下角作品標籤（保持不動） -->
+  <div class="project-tag"># 臺灣現代詩【以詩行事】作品</div>
+
+  <div class="controls" id="ctrls">
+    <button class="btn" id="btn-exit">退出全螢幕</button>
+  </div>
+
+  <div class="volume-control" id="volumeCtl">
+    <button id="music-toggle" aria-label="toggle music">
+      <img id="music-icon" src="src/images/volume.png" alt="volume icon" />
+    </button>
+    <input type="range" id="volume-slider" min="0" max="1" step="0.01" value="1" aria-label="volume slider">
+  </div>
+
+  <div class="info-overlay" id="infoOverlay" aria-hidden="true">
+    <div class="info-backdrop" id="infoBackdrop"></div>
+    <div class="info-panel-wrap">
+      <button class="info-close" id="infoClose" aria-label="close info">
+        <img src="src/images/exit.png" alt="close" />
+      </button>
+      <div class="info-panel" id="infoPanel">
+        <div id="infoContent">朋友，你好！歡迎來到我的詩所構成的洞天、我的電子庇護所。
+        <br>
+        <br>如你所見，這裡就只是一個看著我畫的圖、聽著隨便找的無版權 lofi 發呆的地方。
+        <br>但這是我一直追求的、安全感的小天地。
+        <br>
+        <br>我在旁邊寫的詩，描寫的是我最喜歡、最安心的時刻：
+        <br>躺在我的床上，伸出被天空照得藍藍的手、看著朦朧地透著暖黃的天花板──
+        <br>什麼都不用思考。
+        <br>那是一個「我之所以為我」只是因為「我是我」的時刻。
+        <br>
+        <br>我希望能將這樣「自我領域」的時光，分享給最喜歡的你們。
+        <br>
+        <br>甲烷/品方
+        <br>
+        </div>
+        <div class="info-footer">
+          <img src="src/images/x.png" alt="x icon" />
+          <span>@CH4Methane1018</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <audio id="bgm" src="src/music/massobeats - honey jam (freetouse.com).mp3" loop></audio>
+
+  <script>
+    const hero   = document.getElementById('hero');
+    const splash = document.getElementById('splash');
+    const stage  = document.getElementById('stage');
+    const enter  = document.getElementById('enter');
+    const poem   = document.getElementById('poem');
+    const music  = document.getElementById('bgm');
+    const musicToggle = document.getElementById('music-toggle');
+    const musicIcon   = document.getElementById('music-icon');
+    const volumeSlider = document.getElementById('volume-slider');
+    const volumeCtl = document.getElementById('volumeCtl');
+
+    function mediaNaturalSize(el){ return { w: el.videoWidth || el.naturalWidth || 0, h: el.videoHeight || el.naturalHeight || 0 }; }
+    function fit(){
+      const vw=window.innerWidth, vh=window.innerHeight;
+      const {w:iw,h:ih}=mediaNaturalSize(hero); if(!iw||!ih) return;
+      const s=Math.min(vw/iw, vh/ih);
+      hero.style.width=Math.floor(iw*s)+'px';
+      hero.style.height=Math.floor(ih*s)+'px';
+    }
+    hero.addEventListener('load', fit);
+    hero.addEventListener('loadedmetadata', fit);
+
+    function requestFS(el){ try{ if(el.requestFullscreen) return el.requestFullscreen(); if(el.webkitRequestFullscreen) return el.webkitRequestFullscreen(); if(el.msRequestFullscreen) return el.msRequestFullscreen(); }catch(e){} return Promise.reject(); }
+    function proceedToViewer(){
+      splash.classList.add('is-hidden');
+      setTimeout(()=>{
+        splash.style.display='none';
+        stage.classList.add('active');
+        fit();
+        showPoemLines();
+        tryAutoplay();
+        if (typeof hero.play === 'function' && hero.paused) { hero.play().catch(()=>{}); }
+      },200);
+    }
+    function go(e){ if(e) e.preventDefault(); const p=requestFS(document.documentElement); if(p&&typeof p.then==='function') p.then(proceedToViewer).catch(proceedToViewer); else proceedToViewer(); }
+    enter.addEventListener('click', go);
+    enter.addEventListener('keydown', (ev)=>{ if(ev.key==='Enter'||ev.key===' ') go(ev); });
+
+    document.getElementById('btn-exit').addEventListener('click', ()=>{
+      try{
+        if(document.exitFullscreen) return document.exitFullscreen();
+        if(document.webkitExitFullscreen) return document.webkitExitFullscreen();
+        if(document.msExitFullscreen) return document.msExitFullscreen();
+      }catch(e){}
+    });
+
+    document.addEventListener('fullscreenchange', ()=>{
+      const fs = !!(document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement);
+      if (fs){
+        document.body.classList.add('fullscreen');
+        startAutoHideCursor();
+        if (typeof hero.play === 'function' && hero.paused) hero.play().catch(()=>{});
+      } else {
+        document.body.classList.remove('fullscreen');
+        document.body.classList.remove('hide-cursor');
+        stopAutoHideCursor();
+        hideInfoOverlay();
+        stage.classList.remove('active');
+        splash.style.display='grid';
+        splash.classList.remove('is-hidden');
+        music.pause();
+      }
+      fit();
+    });
+
+    function showPoemLines() {
+      const lines = poem.querySelectorAll(':scope > div:not(.spacer)');
+      lines.forEach((line, i) => {
+        line.style.opacity = 0;
+        setTimeout(() => {
+          line.style.animation = 'lineFade 1.5s ease forwards';
+        }, i * 2500);
+      });
+    }
+
+    const storedVol = localStorage.getItem('musicVolume');
+    if (storedVol !== null) { const v=Math.max(0,Math.min(1,parseFloat(storedVol))); music.volume=v; volumeSlider.value=String(v); }
+    const storedEnabled = localStorage.getItem('musicEnabled');
+    let musicEnabled = storedEnabled === null ? true : storedEnabled === 'true';
+    function reflectMusicIcon(){ musicIcon.src = musicEnabled ? 'src/images/volume.png' : 'src/images/volume-off.png'; musicIcon.alt = musicEnabled ? 'volume on' : 'volume off'; }
+    reflectMusicIcon();
+    function tryAutoplay(){ if (musicEnabled) music.play().catch(()=>{}); }
+    musicToggle.addEventListener('click', ()=>{
+      musicEnabled = !musicEnabled; localStorage.setItem('musicEnabled', musicEnabled);
+      if (musicEnabled){
+        if (music.volume===0){ music.volume=0.1; volumeSlider.value='0.1'; localStorage.setItem('musicVolume','0.1'); }
+        tryAutoplay();
+      } else {
+        music.pause();
+      }
+      reflectMusicIcon();
+    });
+    volumeSlider.addEventListener('input', (e)=>{
+      const v = parseFloat(e.target.value); music.volume=v; localStorage.setItem('musicVolume', String(v));
+      if (v===0){ if (musicEnabled){ musicEnabled=false; localStorage.setItem('musicEnabled','false'); reflectMusicIcon(); } music.pause(); }
+      else { if (!musicEnabled){ musicEnabled=true; localStorage.setItem('musicEnabled','true'); reflectMusicIcon(); } if (document.fullscreenElement && music.paused) tryAutoplay(); }
+    });
+
+    let inactivityTimer=null, uiHover=false;
+    function showCursorTemporarily(){
+      document.body.classList.remove('hide-cursor');
+      if (inactivityTimer) clearTimeout(inactivityTimer);
+      inactivityTimer = setTimeout(()=>{ if (document.body.classList.contains('fullscreen') && !uiHover) document.body.classList.add('hide-cursor'); }, 2000);
+    }
+    function startAutoHideCursor(){
+      showCursorTemporarily();
+      window.addEventListener('mousemove', showCursorTemporarily);
+      window.addEventListener('mousedown', showCursorTemporarily);
+      window.addEventListener('touchstart', showCursorTemporarily, {passive:true});
+      const ctrls=document.getElementById('ctrls');
+      [volumeCtl, ctrls, infoBtnWrap].forEach(el=>{
+        if(!el) return;
+        el.addEventListener('mouseenter', ()=>{ uiHover=true; document.body.classList.remove('hide-cursor'); });
+        el.addEventListener('mouseleave', ()=>{ uiHover=false; showCursorTemporarily(); });
+      });
+    }
+    function stopAutoHideCursor(){
+      window.removeEventListener('mousemove', showCursorTemporarily);
+      window.removeEventListener('mousedown', showCursorTemporarily);
+      window.removeEventListener('touchstart', showCursorTemporarily);
+      if (inactivityTimer) clearTimeout(inactivityTimer);
+      inactivityTimer=null; uiHover=false;
+    }
+
+    const bokeh = document.getElementById('bokeh');
+    const bctx = bokeh.getContext('2d');
+    let pr = 1, W = 0, H = 0, running = true, last = performance.now();
+    const MOBILE = matchMedia('(max-width: 768px)').matches;
+    const MAX_PARTICLES = MOBILE ? 40 : 120;
+    const particles = [];
+    function rnd(a,b){ return a + Math.random()*(b-a); }
+
+    function resizeBokeh(){
+      pr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+      const cssW = window.innerWidth, cssH = window.innerHeight;
+      bokeh.width  = Math.floor(cssW * pr);
+      bokeh.height = Math.floor(cssH * pr);
+      bokeh.style.width  = cssW + 'px';
+      bokeh.style.height = cssH + 'px';
+      W = bokeh.width; H = bokeh.height;
+      bctx.setTransform(1,0,0,1,0,0);
+      bctx.globalCompositeOperation = 'source-over';
+      bctx.clearRect(0,0,W,H);
+      initParticles();
+    }
+
+    class Dot{
+      constructor(){ this.reset(true); }
+      spawnInside(p=0.08){ const px=W*p, py=H*p; this.x=rnd(px, W-px); this.y=rnd(py, H-py); }
+      spawnFromEdge(){ const s=Math.floor(rnd(0,4)); if(s===0){ this.x=-this.r; this.y=rnd(-this.r, H+this.r);} if(s===1){ this.x=W+this.r; this.y=rnd(-this.r, H+this.r);} if(s===2){ this.y=-this.r; this.x=rnd(-this.r, W+this.r);} if(s===3){ this.y=H+this.r; this.x=rnd(-this.r, W+this.r);} }
+      reset(first=false){
+        this.r = rnd(3, 9) * pr;
+        if (first) { this.x=rnd(-this.r, W+this.r); this.y=rnd(-this.r, H+this.r); }
+        else { (Math.random()<0.7) ? this.spawnInside(0.08) : this.spawnFromEdge(); }
+        this.hue=rnd(60,90); this.sat=rnd(70,85); this.lit=rnd(55,75);
+        this.alpha=0; this.life=0; this.maxLife=rnd(3.5,7);
+        this.fadeIn=rnd(0.4,0.9); this.fadeOut=rnd(0.6,1.2);
+        const sp=rnd(3,14)/60*pr; const ang=rnd(0,Math.PI*2);
+        this.vx=Math.cos(ang)*sp; this.vy=Math.sin(ang)*sp;
+        this.tw=rnd(0.6,1.2); this.bl=rnd(0.1,0.25);
+      }
+      step(dt){
+        this.life+=dt;
+        const alpha = (this.life < this.fadeIn) ? this.life/this.fadeIn
+                    : (this.life > this.maxLife - this.fadeOut) ? Math.max(0,(this.maxLife-this.life)/this.fadeOut)
+                    : 1;
+        const tw=0.9+0.1*Math.sin((this.life*2*Math.PI)/this.tw);
+        const a=Math.max(0, Math.min(1, alpha*tw));
+        this.x += this.vx * (60*dt);
+        this.y += this.vy * (60*dt);
+        if (this.x < -this.r*2) this.x = W + this.r*2;
+        if (this.x > W + this.r*2) this.x = -this.r*2;
+        if (this.y < -this.r*2) this.y = H + this.r*2;
+        if (this.y > H + this.r*2) this.y = -this.r*2;
+        if (this.life > this.maxLife) this.reset();
+        drawGlow(this.x,this.y,this.r,this.hue,this.sat,this.lit,a,this.bl);
+      }
+    }
+
+    function initParticles(){ particles.length = 0; for (let i=0;i<MAX_PARTICLES;i++) particles.push(new Dot()); }
+
+    function drawGlow(x,y,r,h,s,l,a,blurRatio){
+      const grd = bctx.createRadialGradient(x,y,0, x,y, r);
+      const base = `hsla(${h},${s}%,${l}%,`;
+      const br = Math.max(0, Math.min(0.6, blurRatio));
+      grd.addColorStop(0, base + (0.95*a) + ')');
+      grd.addColorStop(br, base + (0.35*a) + ')');
+      grd.addColorStop(1, base + '0)');
+      bctx.globalCompositeOperation = 'lighter';
+      bctx.fillStyle = grd;
+      bctx.beginPath();
+      bctx.arc(x,y,r,0,Math.PI*2);
+      bctx.fill();
+    }
+
+    function tick(now){
+      if (!running) { requestAnimationFrame(tick); return; }
+      const dt = Math.min(0.05, (now-last)/1000); last = now;
+      bctx.setTransform(1,0,0,1,0,0);
+      bctx.globalCompositeOperation = 'source-over';
+      bctx.clearRect(0,0,W,H);
+      for (let i=0;i<particles.length;i++) particles[i].step(dt);
+      requestAnimationFrame(tick);
+    }
+
+    /* ===== 資訊浮層 ===== */
+    const infoBtnWrap = document.getElementById('infoBtnWrap');
+    const infoBtn     = document.getElementById('infoBtn');
+    const infoOverlay = document.getElementById('infoOverlay');
+    const infoBackdrop= document.getElementById('infoBackdrop');
+    const infoClose   = document.getElementById('infoClose');
+    const infoContent = document.getElementById('infoContent');
+
+    // 初始判斷是否已經關閉過提示
+    if (sessionStorage.getItem('infoHintDismissed') === '1') {
+      document.body.classList.add('info-hint-hidden');
+    }
+    function dismissInfoHint(){
+      document.body.classList.add('info-hint-hidden');
+      sessionStorage.setItem('infoHintDismissed','1');
+    }
+
+    function showInfoOverlay(){
+      if (!infoContent.dataset.trimmed) {
+        infoContent.textContent = infoContent.textContent.trim();
+        infoContent.dataset.trimmed = '1';
+      }
+      dismissInfoHint(); // 點開 info 就隱藏提示並記錄
+      infoOverlay.classList.add('open');
+      infoOverlay.setAttribute('aria-hidden','false');
+      uiHover = true;
+      document.body.classList.remove('hide-cursor');
+    }
+    function hideInfoOverlay(){
+      infoOverlay.classList.remove('open');
+      infoOverlay.setAttribute('aria-hidden','true');
+      uiHover = false;
+      showCursorTemporarily();
+    }
+    infoBtn.addEventListener('click', showInfoOverlay);
+    infoBackdrop.addEventListener('click', hideInfoOverlay);
+    infoClose.addEventListener('click', hideInfoOverlay);
+    document.addEventListener('keydown', e=>{ if(e.key==='Escape') hideInfoOverlay(); });
+
+    // 啟動
+    function boot(){ resizeBokeh(); initParticles(); last = performance.now(); requestAnimationFrame(tick); fit(); }
+    boot();
+    window.addEventListener('resize', ()=>{ fit(); resizeBokeh(); });
+    window.addEventListener('orientationchange', ()=>{ fit(); resizeBokeh(); });
+    document.addEventListener('visibilitychange', ()=>{ running = !document.hidden; });
+  </script>
+</body>
+</html>
